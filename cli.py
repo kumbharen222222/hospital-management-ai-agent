@@ -22,6 +22,7 @@ HELP_TEXT = """
 Commands:
   /stats    – View learning statistics
   /facts    – View all learned facts
+  /qdrant   – View Qdrant vector store info & stored points
   /help     – Show this help message
   quit      – Exit the program
 
@@ -93,6 +94,17 @@ def main():
             continue
         elif user_input.lower() == "/facts":
             print_facts(agent)
+            continue
+        elif user_input.lower() == "/qdrant":
+            if not agent.use_vectors or agent.vector_store is None:
+                print("\n[qdrant] Not enabled (using JSON fallback).\n")
+            else:
+                info = agent.vector_store.get_collection_info()
+                points = agent.vector_store.list_points(limit=20)
+                print(f"\n🧠 Qdrant ({info['mode']}) — Collection: {info['collection']} ({info['total_points']} points)")
+                for i, p in enumerate(points, 1):
+                    print(f"  {i}. [{p['payload'].get('category', 'general')}] {p['payload'].get('text', '')}")
+                print()
             continue
         elif user_input.lower() == "/help":
             print(HELP_TEXT)

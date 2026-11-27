@@ -31,6 +31,17 @@ def stats():
     return jsonify(agent.get_learning_stats())
 
 
+@app.route("/qdrant", methods=["GET"])
+def qdrant_points():
+    if not agent.use_vectors or agent.vector_store is None:
+        return jsonify({"qdrant_enabled": False, "points": []})
+    return jsonify({
+        "qdrant_enabled": True,
+        "info": agent.vector_store.get_collection_info(),
+        "points": agent.vector_store.list_points(limit=50),
+    })
+
+
 @app.route("/health", methods=["GET"])
 def health():
     return jsonify({

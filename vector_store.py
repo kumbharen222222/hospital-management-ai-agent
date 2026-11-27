@@ -191,3 +191,16 @@ class VectorStore:
             "mode": self.mode,
             "total_points": info.points_count,
         }
+
+    def list_points(self, limit=20):
+        """Return stored points and payloads from Qdrant."""
+        points, _ = self.client.scroll(
+            collection_name=COLLECTION_NAME,
+            limit=limit,
+            with_payload=True,
+            with_vectors=False,
+        )
+        return [
+            {"id": str(p.id), "payload": p.payload}
+            for p in points
+        ]
