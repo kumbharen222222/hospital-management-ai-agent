@@ -22,6 +22,11 @@ except ImportError:
 from knowledge_base import KnowledgeBase
 from learner import Learner
 
+try:
+    from vector_store import VectorStore
+except ImportError:
+    VectorStore = None
+
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
@@ -120,6 +125,19 @@ class HospitalAgent:
         self.kb = KnowledgeBase(db_path="./knowledge_base.json")
         print(f"[knowledge] {self.kb.data['metadata']['total_interactions']} past interactions loaded")
 
+        # Qdrant vector store (semantic search, falls back to JSON KB if unavailable)
+        self.vector_store = None
+        self.use_vectors = False
+        if VectorStore is not None:
+            try:
+                self.vector_store = VectorStore()
+                self.use_vectors = True
+                print("[vectors] Qdrant vector store ✓")
+            except Exception as e:
+                print(f"[vectors] Qdrant unavailable ({e}), using JSON fallback")
+        else:
+            print("[vectors] Qdrant client not installed, using JSON fallback")
+
         # Learner (LLM-powered fact extraction)
         self.learner = Learner()
         print("[learner] Self-learning engine ✓")
@@ -138,11 +156,14 @@ class HospitalAgent:
             self.last_answer = cached
             return cached
 
-        # 2. Retrieve past corrections relevant to this question
-        corrections = self.kb.find_corrections(question)
-
-        # 3. Retrieve learned facts relevant to this question
-        facts = self.kb.get_relevant_facts(question)
+        # 2. Retrieve past corrections & learned facts (Qdrant or JSON fallback)
+        if self.use_vectors:
+            corrections = self.vector_store.search_corrections(question, limit=3)
+            facts_results = self.vector_store.search_facts(question, limit=5)
+            facts = [r["text"] for r in facts_results]
+        else:
+            corrections = self.kb.find_corrections(question)
+            facts = self.kb.get_relevant_facts(question)
 
         # 4. Retrieve mem0 conversational context
         mem_context = self.memory.search(question, user_id=self.user_id, limit=5)
@@ -191,6 +212,12 @@ class HospitalAgent:
                 wrong_answer=self.last_answer,
                 correct_answer=correction_text,
             )
+            if self.use_vectors:
+                self.vector_store.add_correction(
+                    question=self.last_question,
+                    wrong_answer=self.last_answer,
+                    correct_answer=correction_text,
+                )
             print("  [learning] ✓ Correction stored – I won't repeat this mistake")
 
         elif is_positive:
@@ -198,7 +225,14 @@ class HospitalAgent:
 
     def get_learning_stats(self):
         """Return learning statistics."""
-        return self.kb.get_stats()
+        stats = self.kb.get_stats()
+        stats["qdrant_enabled"] = self.use_vectors
+        if self.use_vectors:
+            try:
+                stats["qdrant"] = self.vector_store.get_collection_info()
+            except Exception:
+                pass
+        return stats
 
     # ---- Internal ---------------------------------------------------------
     def _build_messages(self, question, corrections, facts, memory_text, prefs):
@@ -266,9 +300,11 @@ class HospitalAgent:
             facts = self.learner.extract_facts(conversation)
             for fact in facts:
                 self.kb.add_fact(fact, source="conversation")
+                if self.use_vectors:
+                    self.vector_store.add_fact(fact, source="conversation")
             if facts:
                 print(f"  [learning] Extracted {len(facts)} new fact(s)")
-        except Exception as e:
+        except Exception:
             pass  # Don't break the main flow
 
     @staticmethod
