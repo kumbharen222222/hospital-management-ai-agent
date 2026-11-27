@@ -12,8 +12,9 @@ __pycache__/
 dist/
 build/
 
-# mem0 local database
+# mem0 & qdrant local databases
 mem0.db
+qdrant_local/
 
 # OS
 .DS_Store
