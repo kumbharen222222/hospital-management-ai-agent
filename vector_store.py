@@ -55,6 +55,7 @@ class VectorStore:
             raise RuntimeError("Neither sentence-transformers nor GEMINI_API_KEY is available")
 
         self._ensure_collection()
+        print(f"[qdrant] Connected ({self.mode}), collection='{COLLECTION_NAME}'")
 
     def _embed_gemini(self, text):
         resp = requests.post(
@@ -100,6 +101,8 @@ class VectorStore:
                 )
             ],
         )
+        print(f"[qdrant] UPSERT fact ({point_id[:8]}): {text[:80]}")
+        print(f"[qdrant] UPSERT correction ({point_id[:8]}): {text[:80]}")
         return point_id
 
     def add_correction(self, question, wrong_answer, correct_answer):
@@ -124,6 +127,8 @@ class VectorStore:
                 )
             ],
         )
+        print(f"[qdrant] UPSERT fact ({point_id[:8]}): {text[:80]}")
+        print(f"[qdrant] UPSERT correction ({point_id[:8]}): {text[:80]}")
         return point_id
 
     def search(self, query, category=None, limit=5, score_threshold=0.3):
@@ -157,7 +162,7 @@ class VectorStore:
                 score_threshold=score_threshold,
             )
 
-        return [
+        hits = [
             {
                 "text": r.payload.get("text", ""),
                 "score": r.score,
@@ -165,6 +170,8 @@ class VectorStore:
             }
             for r in results
         ]
+        print(f"[qdrant] SEARCH category={category or 'all'} query='{query[:40]}' -> {len(hits)} hit(s)")
+        return hits
 
     def search_corrections(self, query, limit=3):
         """Retrieve relevant corrections formatted like KnowledgeBase corrections."""
