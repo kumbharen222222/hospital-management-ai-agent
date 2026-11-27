@@ -1,9 +1,14 @@
 """api.py – REST API for the Hospital Management AI Agent"""
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, render_template
 from agent import HospitalAgent
 
 app = Flask(__name__)
 agent = HospitalAgent()
+
+
+@app.route("/", methods=["GET"])
+def home():
+    return render_template("index.html")
 
 
 @app.route("/ask", methods=["POST"])

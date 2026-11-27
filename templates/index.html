@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hospital Management AI Assistant</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+      display: flex;
+      height: 100vh;
+    }
+    .sidebar {
+      width: 300px;
+      background: #1e293b;
+      border-right: 1px solid #334155;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      overflow-y: auto;
+    }
+    .sidebar h2 { font-size: 16px; color: #38bdf8; }
+    .card {
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 13px;
+      line-height: 1.6;
+    }
+    .stat-row { display: flex; justify-content: space-between; }
+    .stat-val { font-weight: 600; color: #38bdf8; }
+    .qdrant-item {
+      border-top: 1px solid #1e293b;
+      padding-top: 8px;
+      margin-top: 8px;
+      font-size: 12px;
+      color: #cbd5e1;
+    }
+    .badge {
+      display: inline-block;
+      background: #0284c7;
+      color: #fff;
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      margin-right: 4px;
+    }
+    .main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      padding: 16px 24px;
+      background: #1e293b;
+      border-bottom: 1px solid #334155;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    header h1 { font-size: 18px; }
+    .status-pill {
+      font-size: 12px;
+      background: #064e3b;
+      color: #6ee7b7;
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+    #chat {
+      flex: 1;
+      padding: 24px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .msg {
+      max-width: 75%;
+      padding: 12px 16px;
+      border-radius: 12px;
+      line-height: 1.5;
+      font-size: 14px;
+      white-space: pre-wrap;
+    }
+    .msg.user {
+      align-self: flex-end;
+      background: #0284c7;
+      color: #fff;
+    }
+    .msg.bot {
+      align-self: flex-start;
+      background: #1e293b;
+      border: 1px solid #334155;
+    }
+    .feedback-bar {
+      display: flex;
+      gap: 8px;
+      margin-top: 10px;
+      flex-wrap: wrap;
+    }
+    .fb-btn {
+      background: #0f172a;
+      color: #cbd5e1;
+      border: 1px solid #475569;
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .fb-btn:hover { border-color: #38bdf8; color: #38bdf8; }
+    .input-area {
+      padding: 16px 24px;
+      background: #1e293b;
+      border-top: 1px solid #334155;
+      display: flex;
+      gap: 12px;
+    }
+    input[type="text"] {
+      flex: 1;
+      padding: 12px 14px;
+      border-radius: 8px;
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: #f8fafc;
+      font-size: 14px;
+      outline: none;
+    }
+    input[type="text"]:focus { border-color: #38bdf8; }
+    button.send {
+      background: #0284c7;
+      color: #fff;
+      border: none;
+      padding: 0 20px;
+      border-radius: 8px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.send:disabled { opacity: 0.5; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+  <aside class="sidebar">
+    <h2>Learning Stats</h2>
+    <div class="card" id="stats-card">Loading...</div>
+
+    <h2>Qdrant Vectors</h2>
+    <div class="card" id="qdrant-card">Loading...</div>
+  </aside>
+
+  <main class="main">
+    <header>
+      <h1>Hospital Management AI Assistant</h1>
+      <span class="status-pill" id="health-pill">Connecting...</span>
+    </header>
+
+    <div id="chat">
+      <div class="msg bot">Hello! Ask me any hospital management question (visiting hours, appointments, policies, procedures). I learn from your feedback and store knowledge in Qdrant.</div>
+    </div>
+
+    <form class="input-area" id="chat-form">
+      <input type="text" id="question" placeholder="Ask a hospital management question..." autocomplete="off" required />
+      <button type="submit" class="send" id="send-btn">Send</button>
+    </form>
+  </main>
+
+  <script>
+    const chat = document.getElementById("chat");
+    const form = document.getElementById("chat-form");
+    const input = document.getElementById("question");
+    const sendBtn = document.getElementById("send-btn");
+
+    async function refreshSidebar() {
+      try {
+        const [health, stats, qdrant] = await Promise.all([
+          fetch("/health").then(r => r.json()),
+          fetch("/stats").then(r => r.json()),
+          fetch("/qdrant").then(r => r.json()),
+        ]);
+
+        document.getElementById("health-pill").textContent =
+          health.qdrant_enabled ? "Gemini + Mem0 + Qdrant" : "Gemini + Mem0";
+
+        document.getElementById("stats-card").innerHTML = `
+          <div class="stat-row"><span>Interactions</span><span class="stat-val">${stats.total_interactions}</span></div>
+          <div class="stat-row"><span>Facts Learned</span><span class="stat-val">${stats.total_facts_learned}</span></div>
+          <div class="stat-row"><span>Corrections</span><span class="stat-val">${stats.total_corrections}</span></div>
+          <div class="stat-row"><span>FAQ Cached</span><span class="stat-val">${stats.faq_entries}</span></div>
+          <div class="stat-row"><span>Accuracy</span><span class="stat-val">${stats.accuracy_rate}</span></div>
+        `;
+
+        const pts = qdrant.points || [];
+        const mode = qdrant.info ? qdrant.info.mode : "disabled";
+        document.getElementById("qdrant-card").innerHTML =
+          `<div>Mode: <b>${mode}</b> (${pts.length} shown)</div>` +
+          pts.slice(0, 6).map(p =>
+            `<div class="qdrant-item"><span class="badge">${p.payload.category || "general"}</span>${p.payload.text || ""}</div>`
+          ).join("");
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    function appendMsg(text, role, withFeedback = false) {
+      const div = document.createElement("div");
+      div.className = `msg ${role}`;
+      div.textContent = text;
+
+      if (withFeedback) {
+        const bar = document.createElement("div");
+        bar.className = "feedback-bar";
+
+        const up = document.createElement("button");
+        up.className = "fb-btn";
+        up.textContent = "Helpful";
+        up.onclick = () => sendFeedback(true, null, bar);
+
+        const down = document.createElement("button");
+        down.className = "fb-btn";
+        down.textContent = "Not Helpful";
+        down.onclick = () => sendFeedback(false, null, bar);
+
+        const corr = document.createElement("button");
+        corr.className = "fb-btn";
+        corr.textContent = "Correct Me";
+        corr.onclick = () => {
+          const c = prompt("Enter the correct answer:");
+          if (c) sendFeedback(false, c, bar);
+        };
+
+        bar.append(up, down, corr);
+        div.appendChild(bar);
+      }
+
+      chat.appendChild(div);
+      chat.scrollTop = chat.scrollHeight;
+    }
+
+    async function sendFeedback(positive, correction, bar) {
+      await fetch("/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ positive, correction }),
+      });
+      bar.innerHTML = `<span style="font-size:12px;color:#6ee7b7;">Feedback saved</span>`;
+      refreshSidebar();
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const q = input.value.trim();
+      if (!q) return;
+
+      appendMsg(q, "user");
+      input.value = "";
+      sendBtn.disabled = true;
+
+      try {
+        const res = await fetch("/ask", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question: q }),
+        });
+        const data = await res.json();
+        appendMsg(data.answer || data.error || "No response", "bot", true);
+        refreshSidebar();
+      } catch (err) {
+        appendMsg("Error connecting to server.", "bot");
+      } finally {
+        sendBtn.disabled = false;
+        input.focus();
+      }
+    });
+
+    refreshSidebar();
+  </script>
+</body>
+</html>
